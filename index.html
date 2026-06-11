@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Garrett Pong</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100vw;
+      min-height: 100vh;
+      overflow: auto;
+    }
+
+    canvas {
+      display: block;
+      border: 3px solid white;
+      border-radius: 4px;
+      max-width: 100vw;
+      max-height: 100vh;
+    }
+
+    #rotate-msg {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #111;
+      color: white;
+      font-family: Arial, sans-serif;
+      font-size: 1.3rem;
+      text-align: center;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 999;
+    }
+
+    #rotate-msg span { font-size: 3rem; }
+
+    @media (orientation: portrait) {
+      #rotate-msg { display: flex; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="rotate-msg">
+    <span>🔄</span>
+    Rotate your phone sideways<br>to play Garrett Pong!
+  </div>
+
+  <canvas id="pong"></canvas>
+
+  <script>
+    const canvas = document.getElementById("pong");
+    const ctx = canvas.getContext("2d");
+
+    let W, H;
+
+    function resize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width  = W;
+      canvas.height = H;
+    }
+    resize();
+    window.addEventListener("resize", () => { resize(); resetPositions(); });
+
+    const WIN_SCORE = 7;
+    let playerScore = 0;
+    let cpuScore = 0;
+    let gameStarted = false;
+    let gameOver = false;
+    let winner = "";
+
+    function PADDLE_W() { return Math.max(20, W * 0.028); }
+    function PADDLE_H() { return Math.max(70, H * 0.25); }
+    function BALL_R()   { return Math.max(10, W * 0.018); }
+
+    let player = {}, cpu = {}, ball = {};
+
+    function resetPositions() {
+      const pw = PADDLE_W(), ph = PADDLE_H();
+      player = { x: W * 0.025, y: H / 2 - ph / 2, w: pw, h: ph };
+      cpu    = { x: W - W * 0.025 - pw, y: H / 2 - ph / 2, w: pw, h: ph };
+    }
+
+    let ballLive = true;
+
+    function resetBall(direction) {
+      ballLive = false;
+      ball = { x: W / 2, y: H / 2, vx: 0, vy: 0 };
+      setTimeout(() => {
+        ball.vx = (W * 0.00805) * direction;
+        ball.vy = (Math.random() * H * 0.008) - H * 0.004;
+        ballLive = true;
+      }, 1000);
+    }
+
+    resetPositions();
+    resetBall(1);
+
+    // ── Field ──────────────────────────────────────────────
+    function drawField() {
+      ctx.fillStyle = "#2d7a2d";
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = "#287028";
+      const sw = W / 10;
+      for (let i = 0; i < 10; i += 2) ctx.fillRect(i * sw, 0, sw, H);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1.5;
+      for (let i = 1; i < 9; i++) {
+        const x = (W / 9) * i;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+
+      ctx.fillStyle = "rgba(180,30,30,0.25)";  ctx.fillRect(0, 0, W * 0.1, H);
+      ctx.fillStyle = "rgba(30,30,180,0.25)";  ctx.fillRect(W - W * 0.1, 0, W * 0.1, H);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.2)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(W / 2, H / 2, H * 0.15, 0, Math.PI * 2); ctx.stroke();
+
+      ctx.setLineDash([10, 8]);
+      ctx.strokeStyle = "rgba(255,255,255,0.3)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.25)";
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 9; i++) {
+        const x = (W / 9) * i;
+        for (let y = 15; y < H; y += 35) {
+          ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.stroke();
+        }
+      }
+
+      drawUSALogo();
+    }
+
+    function drawUSALogo() {
+      const cx = W / 2;
+      const cy = H / 2;
+      const fontSize = Math.max(28, H * 0.1);
+      const spacing = fontSize * 1.1;
+
+      ctx.save();
+      ctx.font = `bold ${fontSize}px Arial`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = "rgba(0,0,0,0.7)";
+      ctx.shadowBlur = 8;
+
+      ctx.fillStyle = "#3355ff";
+      ctx.fillText("U", cx - spacing, cy);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("S", cx, cy);
+
+      ctx.fillStyle = "#ff2233";
+      ctx.fillText("A", cx + spacing, cy);
+
+      ctx.restore();
+    }
+
+    // ── Score ──────────────────────────────────────────────
+    function drawScore() {
+      const fontSize = Math.max(28, H * 0.1);
+      ctx.textAlign = "center";
+      ctx.font = `bold ${fontSize}px Arial`;
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.fillText(playerScore, W / 4, H * 0.14);
+      ctx.fillText(cpuScore, (3 * W) / 4, H * 0.14);
+
+      ctx.font = `${Math.max(10, H * 0.04)}px Arial`;
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.fillText("YOU", W / 4, H * 0.2);
+      ctx.fillText("CPU", (3 * W) / 4, H * 0.2);
+
+      ctx.font = `${Math.max(9, H * 0.03)}px Arial`;
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      ctx.fillText("FIRST TO 7", W / 2, H * 0.05);
+    }
+
+    // ── Beer Bottle ────────────────────────────────────────
+    function drawBeerBottle(p) {
+      const x = p.x, y = p.y, w = p.w, h = p.h;
+      const cx = x + w / 2;
+
+      // Proportions
+      const neckH    = h * 0.18;
+      const neckW    = w * 0.45;
+      const capH     = h * 0.07;
+      const bodyTop  = y + neckH + capH;
+      const bodyH    = h - neckH - capH;
+
+      // ── Body (brown glass) ──
+      const bodyGrad = ctx.createLinearGradient(x, y, x + w, y);
+      bodyGrad.addColorStop(0,    "#2a1200");
+      bodyGrad.addColorStop(0.2,  "#5c2800");
+      bodyGrad.addColorStop(0.45, "#7a3a00");
+      bodyGrad.addColorStop(0.6,  "#5c2800");
+      bodyGrad.addColorStop(1,    "#1a0a00");
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.roundRect(x, bodyTop, w, bodyH, [0, 0, 5, 5]);
+      ctx.fill();
+
+      // ── Shoulder curve (trapezoid connecting neck to body) ──
+      const shoulderH = h * 0.1;
+      const shoulderTop = y + capH + neckH - shoulderH * 0.3;
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(cx - neckW / 2, shoulderTop);
+      ctx.lineTo(cx + neckW / 2, shoulderTop);
+      ctx.lineTo(x + w, bodyTop);
+      ctx.lineTo(x, bodyTop);
+      ctx.closePath();
+      ctx.fill();
+
+      // ── Label (Coors Light style) ──
+      const labelY  = bodyTop + bodyH * 0.12;
+      const labelH2 = bodyH * 0.72;
+
+      // Silver/white label background
+      const labelGrad = ctx.createLinearGradient(x, labelY, x + w, labelY);
+      labelGrad.addColorStop(0,   "#8899aa");
+      labelGrad.addColorStop(0.2, "#ccdde8");
+      labelGrad.addColorStop(0.5, "#eef4f8");
+      labelGrad.addColorStop(0.8, "#aabbcc");
+      labelGrad.addColorStop(1,   "#778899");
+      ctx.fillStyle = labelGrad;
+      ctx.beginPath();
+      ctx.roundRect(x + 1, labelY, w - 2, labelH2, 3);
+      ctx.fill();
+
+      // Blue top stripe (Coors Light accent)
+      const stripeH = labelH2 * 0.22;
+      ctx.fillStyle = "#003f8a";
+      ctx.beginPath();
+      ctx.roundRect(x + 1, labelY, w - 2, stripeH, [3, 3, 0, 0]);
+      ctx.fill();
+
+      // Blue bottom stripe
+      ctx.fillStyle = "#003f8a";
+      ctx.fillRect(x + 1, labelY + labelH2 - stripeH, w - 2, stripeH);
+
+      // "GARRETT" text — Coors Light style: bold italic condensed, silver
+      ctx.save();
+      ctx.translate(cx, labelY + labelH2 / 2 - labelH2 * 0.1);
+      ctx.rotate(-Math.PI / 2);
+      const nameSize = Math.max(5, Math.floor(labelH2 * 0.28));
+      ctx.font = `900 italic ${nameSize}px Arial Narrow, Arial`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      // Silver outline
+      ctx.strokeStyle = "#003f8a";
+      ctx.lineWidth = 2;
+      ctx.strokeText("GARRETT", 0, -nameSize * 0.6);
+      // Silver fill
+      const textGrad = ctx.createLinearGradient(-20, -nameSize, 20, nameSize);
+      textGrad.addColorStop(0,   "#c0d8f0");
+      textGrad.addColorStop(0.4, "#ffffff");
+      textGrad.addColorStop(0.6, "#a8c8e8");
+      textGrad.addColorStop(1,   "#6090b8");
+      ctx.fillStyle = textGrad;
+      ctx.fillText("GARRETT", 0, -nameSize * 0.6);
+
+      // "PONG" text below — smaller, bold italic
+      const subSize = Math.max(4, Math.floor(nameSize * 0.65));
+      ctx.font = `bold italic ${subSize}px Arial`;
+      ctx.strokeStyle = "#003f8a";
+      ctx.lineWidth = 1.5;
+      ctx.strokeText("PONG", 0, nameSize * 0.55);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("PONG", 0, nameSize * 0.55);
+
+      ctx.restore();
+
+      // ── Neck ──
+      const neckGrad = ctx.createLinearGradient(cx - neckW / 2, 0, cx + neckW / 2, 0);
+      neckGrad.addColorStop(0,    "#2a1200");
+      neckGrad.addColorStop(0.3,  "#5c2800");
+      neckGrad.addColorStop(0.5,  "#7a3a00");
+      neckGrad.addColorStop(0.7,  "#5c2800");
+      neckGrad.addColorStop(1,    "#1a0a00");
+      ctx.fillStyle = neckGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - neckW / 2, y + capH, neckW, neckH, 2);
+      ctx.fill();
+
+      // ── Cap (gold bottle cap) ──
+      const capGrad = ctx.createLinearGradient(cx - w / 2, y, cx + w / 2, y);
+      capGrad.addColorStop(0,   "#8a6800");
+      capGrad.addColorStop(0.3, "#d4a800");
+      capGrad.addColorStop(0.5, "#ffd700");
+      capGrad.addColorStop(0.7, "#d4a800");
+      capGrad.addColorStop(1,   "#8a6800");
+      ctx.fillStyle = capGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - neckW / 2 - 1, y, neckW + 2, capH + 2, [3, 3, 1, 1]);
+      ctx.fill();
+
+      // Cap ridges
+      ctx.strokeStyle = "rgba(0,0,0,0.3)";
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < 5; i++) {
+        const rx2 = cx - neckW / 2 + (i / 4) * (neckW);
+        ctx.beginPath();
+        ctx.moveTo(rx2, y);
+        ctx.lineTo(rx2, y + capH);
+        ctx.stroke();
+      }
+
+      // ── Glass shine ──
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.beginPath();
+      ctx.roundRect(x + 2, bodyTop + 4, w * 0.22, bodyH - 8, 2);
+      ctx.fill();
+
+      // Neck shine
+      ctx.fillStyle = "rgba(255,255,255,0.1)";
+      ctx.beginPath();
+      ctx.roundRect(cx - neckW / 2 + 1, y + capH + 2, neckW * 0.3, neckH - 4, 1);
+      ctx.fill();
+    }
+
+    // ── Basketball ─────────────────────────────────────────
+    function drawBall() {
+      const r = BALL_R();
+      const bx = ball.x, by = ball.y;
+      ctx.save();
+
+      ctx.shadowColor = "rgba(220,100,0,0.7)";
+      ctx.shadowBlur = 16;
+
+      const grad = ctx.createRadialGradient(bx - r * 0.3, by - r * 0.3, r * 0.1, bx, by, r);
+      grad.addColorStop(0, "#ff8c00");
+      grad.addColorStop(1, "#b84a00");
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.strokeStyle = "#111";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(bx, by, r, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - r, by); ctx.lineTo(bx + r, by); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx, by - r * 0.5, r * 0.85, 0, Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx, by + r * 0.5, r * 0.85, Math.PI, Math.PI * 2); ctx.stroke();
+
+      ctx.fillStyle = "rgba(255,255,255,0.2)";
+      ctx.beginPath();
+      ctx.ellipse(bx - r * 0.3, by - r * 0.35, r * 0.28, r * 0.18, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // ── Screens ────────────────────────────────────────────
+    function drawStartScreen() {
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "white";
+      ctx.font = `bold italic ${Math.max(22, H * 0.09)}px Arial`;
+      ctx.fillText("🏀 GARRETT PONG 🏀", W / 2, H / 2 - H * 0.1);
+      ctx.font = `${Math.max(13, H * 0.05)}px Arial`;
+      ctx.fillStyle = "#ccc";
+      ctx.fillText("Drag your finger up & down", W / 2, H / 2 + H * 0.02);
+      ctx.fillText("to move your paddle", W / 2, H / 2 + H * 0.09);
+      ctx.fillText("Tap to start!", W / 2, H / 2 + H * 0.18);
+    }
+
+    function drawGameOver() {
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center";
+      ctx.font = `bold ${Math.max(28, H * 0.12)}px Arial`;
+      ctx.fillStyle = winner === "YOU" ? "#4caf50" : "#e94560";
+      ctx.fillText(winner === "YOU" ? "YOU WIN! 🎉" : "CPU WINS!", W / 2, H / 2 - H * 0.08);
+      ctx.font = `${Math.max(14, H * 0.055)}px Arial`;
+      ctx.fillStyle = "#ccc";
+      ctx.fillText(`Final: ${playerScore} – ${cpuScore}`, W / 2, H / 2 + H * 0.04);
+      ctx.fillText("Tap to play again", W / 2, H / 2 + H * 0.14);
+    }
+
+    // ── CPU AI ─────────────────────────────────────────────
+    function moveCPU() {
+      const center = cpu.y + cpu.h / 2;
+      const speed = W * 0.0038;
+      const deadzone = 18;
+      if (center < ball.y - deadzone) cpu.y += speed;
+      else if (center > ball.y + deadzone) cpu.y -= speed;
+      cpu.y = Math.max(0, Math.min(H - cpu.h, cpu.y));
+    }
+
+    // ── Ball Physics ───────────────────────────────────────
+    function moveBall() {
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+      const r = BALL_R();
+
+      if (ball.y - r <= 0) { ball.y = r; ball.vy *= -1; }
+      if (ball.y + r >= H) { ball.y = H - r; ball.vy *= -1; }
+
+      if (
+        ball.x - r <= player.x + player.w &&
+        ball.x + r >= player.x &&
+        ball.y >= player.y &&
+        ball.y <= player.y + player.h
+      ) {
+        ball.x = player.x + player.w + r;
+        ball.vx = Math.min(Math.abs(ball.vx) * 1.05, W * 0.0184);
+        ball.vy = ((ball.y - (player.y + player.h / 2)) / (player.h / 2)) * H * 0.012;
+      }
+
+      if (
+        ball.x + r >= cpu.x &&
+        ball.x - r <= cpu.x + cpu.w &&
+        ball.y >= cpu.y &&
+        ball.y <= cpu.y + cpu.h
+      ) {
+        ball.x = cpu.x - r;
+        ball.vx = -Math.min(Math.abs(ball.vx) * 1.05, W * 0.0184);
+        ball.vy = ((ball.y - (cpu.y + cpu.h / 2)) / (cpu.h / 2)) * H * 0.012;
+      }
+
+      if (ball.x < 0)  { cpuScore++;    checkWin(); resetBall(-1); }
+      if (ball.x > W)  { playerScore++; checkWin(); resetBall(1);  }
+    }
+
+    function checkWin() {
+      if (playerScore >= WIN_SCORE) { winner = "YOU"; gameOver = true; }
+      if (cpuScore >= WIN_SCORE)    { winner = "CPU"; gameOver = true; }
+    }
+
+    function resetGame() {
+      playerScore = 0; cpuScore = 0;
+      gameOver = false; winner = "";
+      resetPositions();
+      resetBall(1);
+    }
+
+    // ── Touch Controls ─────────────────────────────────────
+    canvas.addEventListener("touchstart", (e) => {
+      if (!gameStarted) { gameStarted = true; return; }
+      if (gameOver) { resetGame(); return; }
+    });
+
+    canvas.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const scaleY = H / rect.height;
+      const touch = e.touches[0];
+      const touchY = (touch.clientY - rect.top) * scaleY;
+      player.y = touchY - player.h / 2;
+      player.y = Math.max(0, Math.min(H - player.h, player.y));
+    }, { passive: false });
+
+    // ── Game Loop ──────────────────────────────────────────
+    function loop() {
+      drawField();
+      drawScore();
+      drawBeerBottle(player);
+      drawBeerBottle(cpu);
+      drawBall();
+
+      if (!gameStarted) {
+        drawStartScreen();
+      } else if (gameOver) {
+        drawGameOver();
+      } else {
+        moveCPU();
+        moveBall();
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
